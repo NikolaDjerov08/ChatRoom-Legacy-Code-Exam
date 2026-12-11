@@ -146,6 +146,33 @@ Demonstration accounts (the username is also the password):
   retired `ajax.aspnetcdn.com` CDN. They now use the app's own copies.
 - Nullable reference types are enabled in every project, and the solution
   builds with no warnings.
+- Validation messages now state both limits. The room name message only
+  mentioned the minimum, and the message error said "a minimum length of 1"
+  for an empty message.
+
+### Other changes
+
+- **Data model:** every relationship is configured explicitly. `ChatRoomUser`
+  gained a `ChatRoom` navigation property, the composite key no longer uses a
+  renamed anonymous member, and collections are initialised in place instead
+  of in constructors. `DataConstants` and `ChatRoomSeed` are static classes.
+- **Controllers:** a shared `BaseController` maps a failed service result to
+  404 or 401. The Delete POST action takes only the room id instead of binding
+  a whole model. The repeated owner checks that each action wrote by hand are
+  gone, because the services do them.
+- **Membership pages:** the room owner cannot be removed. Add User and
+  Remove User show an error message when a request is rejected, and both pages
+  have a "Back to room" link.
+- **Pages:** the room page shows the room name. The Delete page asks for
+  confirmation and has a Cancel button. Members and user lists are sorted
+  alphabetically, and messages are shown in the order they were sent.
+- **Startup:** removed the unused `AddHttpClient()`. A missing connection
+  string now fails at startup with a clear error message.
+- **Identity pages:** cleaned up for nullable reference types. The Register
+  page's `OnGetAsync` returned `void`, so it was renamed to `OnGet`.
+- **Project settings:** the `UserSecretsId` left over from the TaskBoard
+  project now names ChatRoom. The tests reference the service project instead
+  of the web app.
 
 ### Tests
 

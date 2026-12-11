@@ -1,50 +1,46 @@
-﻿using System.Linq;
-using System.Security.Claims;
-
-using ChatRoom.Data;
+using ChatRoom.Services.Contracts;
+using ChatRoom.Services.Models;
 using ChatRoom.WebApp.Claims;
 using ChatRoom.WebApp.Models.Message;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace ChatRoom.WebApp.Controllers
 {
     [Authorize]
-    public class MessagesController : Controller
+    public class MessagesController : BaseController
     {
-        private readonly ApplicationDbContext dbContext;
+        private readonly IMessageService messageService;
 
-        public MessagesController(ApplicationDbContext context)
+        public MessagesController(IMessageService messageService)
         {
-            this.dbContext = context;
+            this.messageService = messageService;
         }
 
         [HttpPost]
-        public IActionResult Create(int chatRoomId, MessageFormModel model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Create(int chatRoomId, MessageFormModel model)
         {
             if (!this.ModelState.IsValid)
             {
-                foreach (ModelError error in this.ModelState.Values.SelectMany(entry => entry.Errors))
-                {
-                    this.TempData["Error"] = error.ErrorMessage;
-                }
+                this.TempData[ErrorKey] = this.ModelState.Values
+                    .SelectMany(entry => entry.Errors)
+                    .Select(error => error.ErrorMessage)
+                    .FirstOrDefault();
 
-                return this.RedirectToAction("Details", "ChatRoom", new { id = chatRoomId });
+                return this.RedirectToRoom(chatRoomId);
             }
 
-            Message message = new Message
-            {
-                Content = model.NewMessage,
-                ChatRoomId = chatRoomId,
-                OwnerId = this.User.Id()
-            };
+            OperationStatus status = await this.messageService
+                .CreateMessageAsync(chatRoomId, this.User.Id(), model.NewMessage);
 
-            this.dbContext.Messages.Add(message);
-            this.dbContext.SaveChanges();
-
-            return this.RedirectToAction("Details", "ChatRoom", new { id = chatRoomId });
+            return status == OperationStatus.Success
+                ? this.RedirectToRoom(chatRoomId)
+                : this.Failure(status);
         }
+
+        private IActionResult RedirectToRoom(int chatRoomId)
+            => this.RedirectToAction(nameof(ChatRoomController.Details), "ChatRoom", new { id = chatRoomId });
     }
 }

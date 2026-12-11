@@ -1,22 +1,31 @@
 using ChatRoom.Data;
 using ChatRoom.Tests.Common;
 
-using NUnit.Framework;
-
 namespace ChatRoom.Tests
 {
-    public class UnitTestsBase
+    public abstract class UnitTestsBase
     {
-        protected TestDb testDb;
-        protected ApplicationDbContext dbContext;
+        protected TestDb testDb = null!;
+        protected ApplicationDbContext dbContext = null!;
 
         [SetUp]
         public void SetUpBase()
         {
-            // Instantiate the testing db with a db context
+            // Every test gets its own seeded in-memory database.
             this.testDb = new TestDb();
-            this.dbContext = testDb.CreateDbContext();
+            this.dbContext = this.testDb.CreateDbContext();
         }
+
+        [TearDown]
+        public void TearDownBase()
+        {
+            this.dbContext.Dispose();
+        }
+
+        /// <summary>
+        /// Opens a fresh context, so assertions read what was saved rather than tracked entities.
+        /// </summary>
+        protected ApplicationDbContext CreateVerificationContext()
+            => this.testDb.CreateDbContext();
     }
 }
-

@@ -1,127 +1,89 @@
-﻿using System;
-
 using ChatRoom.Data;
 
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace ChatRoom.Tests.Common
 {
+    /// <summary>
+    /// An isolated in-memory database with two rooms and three users:
+    /// GuestUser owns LondonChatRoom, GuestUserTwo owns UniChatRoom,
+    /// both are members of both rooms, and UserMaria is in no room.
+    /// </summary>
     public class TestDb
     {
-        private string uniqueDbName;
+        private readonly string uniqueDbName = $"ChatRoom-TestDb-{Guid.NewGuid()}";
 
         public TestDb()
         {
-            this.uniqueDbName = $"ChatRoom-TestDb-{DateTime.Now.Ticks}";
             this.SeedDatabase();
         }
 
-        public ChatUser GuestUser { get; private set; }
+        public ChatUser GuestUser { get; private set; } = null!;
 
-        public ChatUser GuestUserTwo { get; private set; }
+        public ChatUser GuestUserTwo { get; private set; } = null!;
 
-        public ChatUser UserMaria { get; private set; }
+        public ChatUser UserMaria { get; private set; } = null!;
 
-        public Data.ChatRoom LondonChatRoom { get; private set; }
+        public Data.ChatRoom LondonChatRoom { get; private set; } = null!;
 
-        public Data.ChatRoom UniChatRoom { get; private set; }
+        public Data.ChatRoom UniChatRoom { get; private set; } = null!;
 
         public ApplicationDbContext CreateDbContext()
         {
-            var optionsBuilder = new DbContextOptionsBuilder<ApplicationDbContext>();
-            
-            optionsBuilder.UseInMemoryDatabase(uniqueDbName);
+            DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseInMemoryDatabase(this.uniqueDbName)
+                .Options;
 
-            return new ApplicationDbContext(optionsBuilder.Options, false);
+            return new ApplicationDbContext(options, seedDb: false);
         }
 
         private void SeedDatabase()
         {
-            ApplicationDbContext dbContext = this.CreateDbContext();
-            UserStore<ChatUser> userStore = new UserStore<ChatUser>(dbContext);
-            PasswordHasher<ChatUser> hasher = new PasswordHasher<ChatUser>();
-            UpperInvariantLookupNormalizer normalizer = new UpperInvariantLookupNormalizer();
-            UserManager<ChatUser> userManager = new UserManager<ChatUser>(
-                userStore, null, hasher, null, null, normalizer, null, null, null);
+            using ApplicationDbContext dbContext = this.CreateDbContext();
+            var hasher = new PasswordHasher<ChatUser>();
 
-            // Create GuestUser
-            this.GuestUser = new ChatUser
-            {
-                UserName = $"guest{DateTime.Now.Ticks.ToString().Substring(10)}",
-                NormalizedUserName = $"guest{DateTime.Now.Ticks.ToString().Substring(10)}",
-                Email = "guest@mail.com",
-                NormalizedEmail = "guest@mail.com",
-            };
-            userManager
-                .CreateAsync(this.GuestUser, this.GuestUser.UserName)
-                .Wait();
+            this.GuestUser = CreateUser(hasher, "guest", "guest@mail.com");
+            this.GuestUserTwo = CreateUser(hasher, "guestTwo", "guestTwo@mail.com");
+            this.UserMaria = CreateUser(hasher, "Maria", "maria@mail.com");
+            dbContext.Users.AddRange(this.GuestUser, this.GuestUserTwo, this.UserMaria);
 
-            // Create GuestUserTwo
-            this.GuestUserTwo = new ChatUser
-            {
-                UserName = $"guestTwo{DateTime.Now.Ticks.ToString().Substring(10)}",
-                NormalizedUserName = $"guesttwo{DateTime.Now.Ticks.ToString().Substring(10)}",
-                Email = "guestTwo@mail.com",
-                NormalizedEmail = "guesttwo@mail.com",
-            };
-            userManager
-                .CreateAsync(this.GuestUserTwo, this.GuestUserTwo.UserName)
-                .Wait();
-
-            // Create UserMaria
-            this.UserMaria = new ChatUser
-            {
-                UserName = $"Maria{DateTime.Now.Ticks.ToString().Substring(10)}",
-                NormalizedUserName = $"maria{DateTime.Now.Ticks.ToString().Substring(10)}",
-                Email = "maria@mail.com",
-                NormalizedEmail = "maria@mail.com",
-            };
-            userManager
-                .CreateAsync(this.UserMaria, this.UserMaria.UserName)
-                .Wait();
-
-            // GuestUser has LondonChatRoom
             this.LondonChatRoom = new Data.ChatRoom
             {
                 Id = 1,
                 Name = "Our Journey to London",
                 OwnerId = this.GuestUser.Id,
             };
-            dbContext.Add(this.LondonChatRoom);
 
-            // GuestUserTwo has UniChatRoom
             this.UniChatRoom = new Data.ChatRoom
             {
                 Id = 2,
                 Name = "Informatics University Group",
                 OwnerId = this.GuestUserTwo.Id,
             };
-            dbContext.Add(this.UniChatRoom);
+            dbContext.ChatRooms.AddRange(this.LondonChatRoom, this.UniChatRoom);
 
-            dbContext.AddRange(new ChatRoomUser
-            {
-                ChatRoomId = this.LondonChatRoom.Id,
-                ChatUserId = this.GuestUser.Id,
-            },
-            new ChatRoomUser
-            {
-                ChatRoomId = this.LondonChatRoom.Id,
-                ChatUserId = this.GuestUserTwo.Id,
-            },
-            new ChatRoomUser
-            {
-                ChatRoomId = this.UniChatRoom.Id,
-                ChatUserId = this.GuestUser.Id,
-            },
-            new ChatRoomUser
-            {
-                ChatRoomId = this.UniChatRoom.Id,
-                ChatUserId = this.GuestUserTwo.Id,
-            });
+            dbContext.ChatRoomsUsers.AddRange(
+                new ChatRoomUser { ChatRoomId = this.LondonChatRoom.Id, ChatUserId = this.GuestUser.Id },
+                new ChatRoomUser { ChatRoomId = this.LondonChatRoom.Id, ChatUserId = this.GuestUserTwo.Id },
+                new ChatRoomUser { ChatRoomId = this.UniChatRoom.Id, ChatUserId = this.GuestUser.Id },
+                new ChatRoomUser { ChatRoomId = this.UniChatRoom.Id, ChatUserId = this.GuestUserTwo.Id });
 
             dbContext.SaveChanges();
+        }
+
+        private static ChatUser CreateUser(IPasswordHasher<ChatUser> hasher, string userName, string email)
+        {
+            var user = new ChatUser
+            {
+                UserName = userName,
+                NormalizedUserName = userName.ToUpperInvariant(),
+                Email = email,
+                NormalizedEmail = email.ToUpperInvariant(),
+            };
+            user.PasswordHash = hasher.HashPassword(user, userName);
+
+            return user;
         }
     }
 }

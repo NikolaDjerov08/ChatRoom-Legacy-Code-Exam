@@ -210,3 +210,8 @@ input.btn {
 table.tasks-entry #Description {
     height: 15em;
 }
+
+.scroll {
+    max-height: 330px;
+    overflow-y: auto;
+}

@@ -1,0 +1,7 @@
+@model RoomUsersModel
+@{
+    ViewData["Title"] = "Remove User from Chat";
+    ViewData["Type"] = "remove";
+}
+
+@await Html.PartialAsync("_UserFormPartial", Model)

@@ -1,255 +1,168 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-
-using ChatRoom.Data;
+using ChatRoom.Services.Contracts;
+using ChatRoom.Services.Models;
+using ChatRoom.Services.Models.ChatRoom;
+using ChatRoom.Services.Models.User;
 using ChatRoom.WebApp.Claims;
 using ChatRoom.WebApp.Models.ChatRoom;
-using ChatRoom.WebApp.Models.Message;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace ChatRoom.WebApp.Controllers
 {
     [Authorize]
-    public class ChatRoomController : Controller
+    public class ChatRoomController : BaseController
     {
-        private readonly ApplicationDbContext dbContext;
+        private readonly IChatService chatService;
+        private readonly IUserService userService;
 
-        public ChatRoomController(
-            ApplicationDbContext context)
+        public ChatRoomController(IChatService chatService, IUserService userService)
         {
-            this.dbContext = context;
+            this.chatService = chatService;
+            this.userService = userService;
         }
 
         [HttpGet]
-        public IActionResult Details(int id)
+        public async Task<IActionResult> Details(int id)
         {
-            if (this.dbContext.ChatRooms.Find(id) == null)
-            {
-                return this.NotFound();
-            }
+            OperationResult<ChatRoomDetailsModel> result =
+                await this.chatService.GetChatDetailsAsync(id, this.User.Id());
 
-            List<string> chatRoomUsers = this.dbContext.ChatRoomsUsers
-                .Where(x => x.ChatRoomId == id)
-                .Select(x => x.ChatUserId)
-                .ToList();
-
-            if (!chatRoomUsers.Contains(this.User.Id()))
-            {
-                return this.Unauthorized();
-            }
-
-            var chatRooms = this.dbContext
-                .ChatRooms
-                .Include(c => c.Members)
-                .ThenInclude(cu => cu.ChatUser)
-                .Where(c => c.Id == id)
-                .Select(c => new ChatRoomViewModel
-                {
-                    Id = c.Id,
-                    CurrentUser = this.dbContext.Users.Find(this.User.Id()).UserName,
-                    OwnerId = c.OwnerId,
-                    Messages = c.Messages.Select(m => new MessageViewModel
-                    {
-                        Content = m.Content,
-                        Owner = m.Owner.UserName
-                    }),
-                    Members = c.Members.Select(m => m.ChatUser.UserName)
-                })
-                .FirstOrDefault();
-
-            return View(chatRooms);
+            return result.IsSuccess ? this.View(result.Value) : this.Failure(result.Status);
         }
 
         [HttpGet]
         public IActionResult Create()
-        {
-            ChatRoomFormModel model = new ChatRoomFormModel();
-
-            return this.View(model);
-        }
+            => this.View(new ChatRoomFormModel());
 
         [HttpPost]
-        public IActionResult Create(ChatRoomFormModel model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Create(ChatRoomFormModel model)
         {
             if (!this.ModelState.IsValid)
             {
                 return this.View(model);
             }
 
-            string ownerId = this.User.Id();
+            await this.chatService.CreateChatRoomAsync(model.Name, this.User.Id());
 
-            Data.ChatRoom room = new Data.ChatRoom
-            {
-                Name = model.Name,
-                OwnerId = ownerId,
-            };
-
-            this.dbContext.ChatRooms.Add(room);
-
-            this.dbContext.SaveChanges();
-
-            ChatRoomUser map = new ChatRoomUser
-            {
-                ChatRoomId = room.Id,
-                ChatUserId = ownerId,
-            };
-
-            this.dbContext.ChatRoomsUsers.Add(map);
-
-            this.dbContext.SaveChanges();
-
-            return this.RedirectToAction("Index", "Home");
+            return this.RedirectToHome();
         }
 
         [HttpGet]
-        public IActionResult Delete(int id)
+        public async Task<IActionResult> Delete(int id)
         {
-            Data.ChatRoom room = this.dbContext.ChatRooms.Find(id);
-            if (room == null)
-            {
-                return this.NotFound();
-            }
+            OperationResult<ChatRoomModel> result =
+                await this.chatService.GetOwnedChatRoomAsync(id, this.User.Id());
 
-            string currentUserId = this.User.Id();
-            if (currentUserId != room.OwnerId)
-            {
-                return this.Unauthorized();
-            }
-
-            ChatRoomModel model = new ChatRoomModel
-            {
-                Id = room!.Id,
-                Name = room!.Name,
-                Owner = room!.OwnerId
-            };
-
-            return this.View(model);
+            return result.IsSuccess ? this.View(result.Value) : this.Failure(result.Status);
         }
 
         [HttpPost]
-        public IActionResult Delete(ChatRoomModel model)
+        [ActionName(nameof(Delete))]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            Data.ChatRoom room = this.dbContext.ChatRooms.Find(model.Id);
-            if (room == null)
-            {
-                return this.NotFound();
-            }
+            OperationStatus status = await this.chatService.DeleteChatRoomAsync(id, this.User.Id());
 
-            string currentUserId = this.User.Id();
-            if (currentUserId != room.OwnerId)
-            {
-                return this.Unauthorized();
-            }
-
-            this.dbContext.ChatRooms.Remove(room!);
-            this.dbContext.SaveChanges();
-
-            return this.RedirectToAction("Index", "Home");
+            return status == OperationStatus.Success ? this.RedirectToHome() : this.Failure(status);
         }
 
         [HttpGet]
-        public IActionResult Edit(int id)
+        public async Task<IActionResult> Edit(int id)
         {
-            Data.ChatRoom room = dbContext.ChatRooms.Find(id);
-            if (room == null)
+            OperationResult<ChatRoomModel> result =
+                await this.chatService.GetOwnedChatRoomAsync(id, this.User.Id());
+
+            if (!result.IsSuccess)
             {
-                return this.NotFound();
+                return this.Failure(result.Status);
             }
 
-            string currentUserId = this.User.Id();
-            if (currentUserId != room.OwnerId)
-            {
-                return this.Unauthorized();
-            }
-
-            ChatRoomFormModel model = new ChatRoomFormModel
-            {
-                Name = room!.Name,
-            };
-
-            return this.View(model);
+            return this.View(new ChatRoomFormModel { Name = result.Value!.Name });
         }
 
         [HttpPost]
-        public IActionResult Edit(int id, ChatRoomFormModel model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Edit(int id, ChatRoomFormModel model)
         {
-            Data.ChatRoom room = dbContext.ChatRooms.Find(id);
-            if (room == null)
-            {
-                return this.NotFound();
-            }
-
-            string currentUserId = this.User.Id();
-            if (currentUserId != room.OwnerId)
-            {
-                return this.Unauthorized();
-            }
-
             if (!this.ModelState.IsValid)
             {
-                return View(model);
+                // Check access before showing the form again, so a non-owner never sees it.
+                OperationResult<ChatRoomModel> access =
+                    await this.chatService.GetOwnedChatRoomAsync(id, this.User.Id());
+
+                return access.IsSuccess ? this.View(model) : this.Failure(access.Status);
             }
 
-            room.Name = model.Name;
-            this.dbContext.SaveChanges();
+            OperationStatus status = await this.chatService.EditChatRoomAsync(id, this.User.Id(), model.Name);
 
-            return this.RedirectToAction("Index", "Home");
+            return status == OperationStatus.Success ? this.RedirectToHome() : this.Failure(status);
         }
 
         [HttpGet]
-        public IActionResult AddUser(int chatRoomId)
+        public async Task<IActionResult> AddUser(int chatRoomId)
         {
-            Data.ChatRoom room = dbContext.ChatRooms.Find(chatRoomId);
-            if (room == null)
+            OperationResult<RoomUsersModel> result =
+                await this.userService.GetUsersToAddAsync(chatRoomId, this.User.Id());
+
+            return result.IsSuccess ? this.View(result.Value) : this.Failure(result.Status);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddUser(int chatRoomId, string userId)
+        {
+            OperationStatus status =
+                await this.userService.AddUserToRoomAsync(chatRoomId, userId, this.User.Id());
+
+            return status switch
             {
-                return this.NotFound();
-            }
-
-            string currentUserId = this.User.Id();
-            if (currentUserId != room.OwnerId)
-            {
-                return this.Unauthorized();
-            }
-
-            ICollection<string> chatRoomMembers =
-                this.dbContext.ChatRoomsUsers
-                    .Where(cru => cru.ChatRoomId == chatRoomId)
-                    .Select(cru => cru.ChatUserId)
-                    .ToList();
-
-            ICollection<ChatUser> usersNotInRoom = this.dbContext.Users
-                .Where(u => !chatRoomMembers.Contains(u.Id))
-                .ToList();
-
-            UserFormModel model = new UserFormModel
-            {
-                Id = chatRoomId,
-                RoomName = room.Name,
-                Users = usersNotInRoom,
+                OperationStatus.Success => this.RedirectToRoom(chatRoomId),
+                OperationStatus.AlreadyMember =>
+                    this.RedirectWithError(nameof(AddUser), chatRoomId, "This user is already a member of the room."),
+                _ => this.Failure(status),
             };
-
-            return this.View(model);
-        }
-
-        [HttpPost]
-        public IActionResult AddUser(string userId, UserFormModel model)
-        {
-            return this.NotFound();
         }
 
         [HttpGet]
-        public IActionResult RemoveUser(int chatRoomId)
+        public async Task<IActionResult> RemoveUser(int chatRoomId)
         {
-            return this.NotFound();
+            OperationResult<RoomUsersModel> result =
+                await this.userService.GetUsersToRemoveAsync(chatRoomId, this.User.Id());
+
+            return result.IsSuccess ? this.View(result.Value) : this.Failure(result.Status);
         }
 
         [HttpPost]
-        public IActionResult RemoveUser(string userId, UserFormModel model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RemoveUser(int chatRoomId, string userId)
         {
-            return this.NotFound();
+            OperationStatus status =
+                await this.userService.RemoveUserFromRoomAsync(chatRoomId, userId, this.User.Id());
+
+            return status switch
+            {
+                OperationStatus.Success => this.RedirectToRoom(chatRoomId),
+                OperationStatus.NotMember =>
+                    this.RedirectWithError(nameof(RemoveUser), chatRoomId, "This user is not a member of the room."),
+                OperationStatus.CannotRemoveOwner =>
+                    this.RedirectWithError(nameof(RemoveUser), chatRoomId, "The room owner cannot be removed."),
+                _ => this.Failure(status),
+            };
+        }
+
+        private IActionResult RedirectToHome()
+            => this.RedirectToAction(nameof(HomeController.Index), "Home");
+
+        private IActionResult RedirectToRoom(int chatRoomId)
+            => this.RedirectToAction(nameof(this.Details), new { id = chatRoomId });
+
+        private IActionResult RedirectWithError(string action, int chatRoomId, string error)
+        {
+            this.TempData[ErrorKey] = error;
+
+            return this.RedirectToAction(action, new { chatRoomId });
         }
     }
 }

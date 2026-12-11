@@ -1,7 +1,7 @@
-﻿@model UserFormModel
+@model RoomUsersModel
 @{
-	this.ViewData["Title"] = "Add User to Chat";
-	this.ViewData["Type"] = "add";
+    ViewData["Title"] = "Add User to Chat";
+    ViewData["Type"] = "add";
 }
 
-@await this.Html.PartialAsync("_UserFormPartial", this.Model)
+@await Html.PartialAsync("_UserFormPartial", Model)
